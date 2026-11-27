@@ -1,5 +1,21 @@
 # piz verification and build acceptance
 
+## 2026-11-27 ACP queue promotion
+
+- Main dispatch [45920032662](https://github.com/bermudx/zcode/actions/runs/45920032662)
+  passed and uploaded the matched runtime for
+  `2af2ab32c68bcaf7c5932211ef41ded16e47184f`. The full tier reported 16,252
+  Vitest results and no new failures; the known MCP OAuth cross-process leader
+  election test failed first and passed on isolated retry (issue #78).
+- Earlier dispatch [45908268686](https://github.com/bermudx/zcode/actions/runs/45908268686)
+  failed the child-agent cold-resume test both initially and on retry, so it
+  produced no installable artifact. PR #105 added artifact write ordering and
+  a controlled regression before the successful dispatch.
+- Promotion from clean, tree-matched `main` verified all three provenance
+  markers and `piz --version` (`0.18.0`). No dependency manifest or lockfile
+  changed from installed `339179ef`, so dependencies were not reinstalled.
+  Existing cores were not restarted; live T3/ACP behavior remains unverified.
+
 These commands were inspected in the imported source. **They have not been run
 in this new checkout.** No dependencies or dist artifacts were copied. This is a
 verification plan, not a working-install claim.

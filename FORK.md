@@ -218,7 +218,7 @@ just commits, when budgeting syncs.
 
 | Command | Installed source |
 |---|---|
-| `~/.local/bin/piz` | this checkout's `packages/cli/dist-runtime/` matched pair (written only by `scripts/promote-piz.sh` / `scripts/promote-piz-from-ci.sh`, both of which refuse anything but a clean `main`); core pinned to the same dir's `zcode.cjs` via `ZCODE_SERVER_BIN`. Currently the `339179ef` pair — upstream ZCode v4.0.0 sync (#96) plus the flaky-test timing fix (#99), promoted 2026-11-25 from the ci workflow's sha-keyed artifact (dispatch run 45565058617 on `main`, green full tier) — see [verification](docs/fork/verification.md) and the [promotion policy](docs/fork/promotion.md) |
+| `~/.local/bin/piz` | this checkout's `packages/cli/dist-runtime/` matched pair (written only by `scripts/promote-piz.sh` / `scripts/promote-piz-from-ci.sh`, both of which refuse anything but a clean `main`); core pinned to the same dir's `zcode.cjs` via `ZCODE_SERVER_BIN`. Currently the `2af2ab32` pair — includes the queued ACP prompt fix (#103) and subagent artifact ordering fix (#105), promoted 2026-11-27 from dispatch run 45920032662 on `main`, green full tier — see [verification](docs/fork/verification.md) and the [promotion policy](docs/fork/promotion.md) |
 | `~/.local/bin/zcode` | reference clone's standalone allowance `zcode.cjs` (unchanged; `PATH` `zcode` is not piz) |
 
 The external `zcode-allowance-update` script manages the parked standalone tree;
@@ -256,6 +256,23 @@ Apache-2.0 license and upstream attribution. Do not publish under upstream's
 identity or enable inherited upload/update paths without a separate audit.
 
 ## Maintenance log
+
+### 2026-11-27 — promote queued ACP prompt and subagent artifact fixes
+
+- Promoted matching client/core from green main dispatch `45920032662`:
+  `PROMOTED_FROM` and `PROMOTED_ON` are
+  `2af2ab32c68bcaf7c5932211ef41ded16e47184f`, and `PROMOTED_CI_RUN` is
+  `45920032662`. `piz --version` reports `0.18.0`.
+- The full tier completed with one MCP OAuth test passing on isolated retry;
+  details and the earlier failed promotion run are in
+  [verification](docs/fork/verification.md#2026-11-27-acp-queue-promotion).
+  No dependency manifest or lockfile changed since the previously installed
+  `339179ef` pair, so no dependency install was needed.
+- The promoter retained the prior pair at
+  `apps/zcode-cli/packages/cli/.dist-runtime.ci.xMuLa9.rollback`.
+  No running core was restarted and the stuck T3 thread was not changed.
+  Live ACP behavior remains unverified; an already-running core keeps its
+  previous code until separately restarted.
 
 ### 2026-10-22 — correct the reason for the fork
 
