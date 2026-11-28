@@ -782,6 +782,113 @@ test("reconnect replays ordered pages before live events", { timeout: 10_000 }, 
   }
 });
 
+/** 升级后尚未重启的 core：strict schema 不认识 boundedRawReplay，回 `rejection`；回包没有 rawReplayHasMore。 */
+async function startPrePatchCore(socketPath: string, rejection: { code: number; message: string }) {
+  const missed = rawEvent({ seq: 6, type: "turn_started", turnId: "turn-1" });
+  const live = rawEvent({ seq: 7, type: "session_title_updated" });
+  return startFakeCore(socketPath, (request, notify): unknown => {
+    if (request.method !== "session/subscribe") return {};
+    if ("boundedRawReplay" in request.params) {
+      return Promise.reject(Object.assign(new Error(rejection.message), { code: rejection.code }));
+    }
+    if (request.params.afterSeq !== 5) return { eventSeq: 5, events: [], rawEvents: [], sessionId: SID };
+    notify(live);
+    return { eventSeq: 6, events: [], rawEvents: [missed], sessionId: SID };
+  });
+}
+
+test(
+  "reconnect falls back to unbounded replay on a core that rejects boundedRawReplay",
+  { timeout: 10_000 },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "attach-adapter-"));
+    const socketPath = join(dir, "core.sock");
+    const rejectBounded = { code: -32602, message: 'Invalid params — (root): Unrecognized key: "boundedRawReplay"' };
+    let core = await startPrePatchCore(socketPath, rejectBounded);
+    const warnings: { context?: Record<string, unknown>; message: string }[] = [];
+    const runtime = new AttachRuntime({
+      logger: { warn: (message, context) => warnings.push({ context, message }) },
+      socketPath,
+    });
+    const client = await runtime.connect();
+    const handle = new AttachSessionHandle({
+      client: () => runtime.currentClient(),
+      sessionId: SID,
+      snapshot: makeSnapshot() as never,
+    });
+    runtime.registerSession(handle);
+    try {
+      const resumed = Promise.withResolvers<void>();
+      const latest = Promise.withResolvers<void>();
+      const delivered: number[] = [];
+      handle.addSink((event) => {
+        if (event.sequenceNumber > 0) delivered.push(event.sequenceNumber);
+        if (event.sequenceNumber === 8) latest.resolve();
+      });
+      runtime.onConnectionStatus((status) => {
+        if (status === getZCodeCopy("en-US").tui.connection.reconnected) resumed.resolve();
+      });
+      await handle.subscribe();
+      await core.kill();
+      await client.closed;
+      core = await startPrePatchCore(socketPath, rejectBounded);
+      await resumed.promise;
+      assert.deepEqual(
+        core.requests
+          .filter((r) => r.method === "session/subscribe")
+          .map((r) => [r.params.afterSeq, r.params.boundedRawReplay]),
+        [[5, true], [5, undefined]],
+      );
+      core.notify(rawEvent({ seq: 8, type: "session_title_updated" }));
+      await latest.promise;
+      assert.deepEqual(delivered, [6, 7, 8]);
+      assert.deepEqual(warnings, [{
+        context: { sessionId: SID },
+        message: "attach raw replay fell back to unbounded mode",
+      }]);
+    } finally {
+      await runtime.close();
+      await core.close();
+      await rm(dir, { force: true, recursive: true });
+    }
+  },
+);
+
+test("reconnect does not drop boundedRawReplay after any other subscribe rejection", { timeout: 10_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "attach-adapter-"));
+  const socketPath = join(dir, "core.sock");
+  const rejectBounded = { code: -32603, message: "Raw replay event exceeds the attach line cap" };
+  let core = await startPrePatchCore(socketPath, rejectBounded);
+  const warnings: string[] = [];
+  const runtime = new AttachRuntime({ logger: { warn: (message) => warnings.push(message) }, socketPath });
+  const client = await runtime.connect();
+  const handle = new AttachSessionHandle({
+    client: () => runtime.currentClient(),
+    sessionId: SID,
+    snapshot: makeSnapshot() as never,
+  });
+  runtime.registerSession(handle);
+  try {
+    const unavailable = Promise.withResolvers<void>();
+    runtime.onConnectionStatus((status) => {
+      if (status === getZCodeCopy("en-US").tui.connection.reconnectedSessionUnavailable) unavailable.resolve();
+    });
+    await handle.subscribe();
+    await core.kill();
+    await client.closed;
+    core = await startPrePatchCore(socketPath, rejectBounded);
+    await unavailable.promise;
+    const subscribes = core.requests.filter((r) => r.method === "session/subscribe");
+    assert.ok(subscribes.length > 0);
+    assert.ok(subscribes.every((r) => r.params.boundedRawReplay === true));
+    assert.deepEqual(warnings, ["attach resubscribe failed"]);
+  } finally {
+    await runtime.close();
+    await core.close();
+    await rm(dir, { force: true, recursive: true });
+  }
+});
+
 test("reconnect backs off until session recovery, not just socket connect, succeeds", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const connections: AttachClient[] = [];

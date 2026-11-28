@@ -445,6 +445,11 @@ core event store (sequenceNumber)
 - `AttachRuntime` 每条连接只执行一轮恢复。退避仅在所有待恢复会话都就绪后
   重置；只连通 socket 不算成功。失败保持 1s 至 30s 的指数退避，不重启或
   终止共享 core，也不影响该连接上已恢复的会话。
+- 旧 core（不含本补丁，例如升级后尚未重启的共享 core）用 strict schema 校验
+  `session/subscribe` 参数，不认识 `boundedRawReplay`，回 `-32602`。分页请求
+  收到 `-32602` 时，客户端在同一连接上改为不带该字段重试一次，走不分页补放并
+  记一条 warn；其他错误码不回退。core 重启前，超过单行上限的补放仍会失败并
+  退避。
 
 ### 会话选择（-c / --resume，默认新会话）
 

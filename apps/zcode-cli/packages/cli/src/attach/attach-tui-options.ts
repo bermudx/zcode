@@ -29,6 +29,7 @@ import type {
 import { connectAttachClient, AttachProtocolError, type AttachClient } from "./attach-client.js";
 import { createAttachAuthDeps, type ThinBrowserOpenResult } from "./attach-auth.js";
 import { AttachSessionHandle, asCommandCenterApp } from "./attach-session.js";
+import type { AttachRawReplayMode } from "./attach-session-history.js";
 import { listAttachSkillCatalog, toCommandCenterSkillList } from "./attach-skills.js";
 import { listAttachCommandCatalog, toCommandCenterCustomCommandList } from "./attach-commands.js";
 import type {
@@ -387,7 +388,7 @@ export class AttachRuntime {
   /** subscribe 失败若是 sessionUnavailable，先经 session/resume 冷物化再重试一次。 */
   private async recoverSession(handle: AttachSessionHandle, client: AttachClient): Promise<boolean> {
     try {
-      await handle.history.resubscribe(client);
+      this.logUnboundedReplay(handle, await handle.history.resubscribe(client));
       return true;
     } catch (error) {
       if (
@@ -417,13 +418,21 @@ export class AttachRuntime {
           // session/resume 回放。省略与显式 [] 语义不同，hook 回 undefined 才省略。
           ...(mcpServers !== undefined ? { mcpServers } : {}),
         });
-        await handle.history.resubscribe(client);
+        this.logUnboundedReplay(handle, await handle.history.resubscribe(client));
         return true;
       } catch (resumeError) {
         this.logRecoveryFailure(handle, resumeError);
         return false;
       }
     }
+  }
+
+  /** 退回不分页补放说明 core 还没装上 #106：超过单行上限的补放仍会失败并退避，记 warn 便于定位。 */
+  private logUnboundedReplay(handle: AttachSessionHandle, mode: AttachRawReplayMode): void {
+    if (mode !== "single") return;
+    this.options.logger?.warn?.("attach raw replay fell back to unbounded mode", {
+      sessionId: handle.sessionId,
+    });
   }
 
   private logRecoveryFailure(handle: AttachSessionHandle, error: unknown): void {

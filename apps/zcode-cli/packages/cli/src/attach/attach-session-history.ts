@@ -8,8 +8,13 @@ import {
   type ZCodeSessionStateSnapshot,
 } from "@zcode/shared";
 import type { TuiSubagentTranscriptSnapshot, TuiSubmitPromptResult } from "@zcode/tui";
-import type { AttachClient } from "./attach-client.js";
+import { AttachProtocolError, type AttachClient } from "./attach-client.js";
 import { projectAttachTranscriptMessages } from "./attach-projection.js";
+
+const INVALID_PARAMS = -32602;
+
+/** `paged`：core 按 #106 分页补放；`single`：旧 core 不分页，一次回全部漏掉的事件。 */
+export type AttachRawReplayMode = "paged" | "single";
 
 function reviveRawEvent(raw: ZCodeSessionRawEvent): SessionEvent {
   return { ...raw, timestamp: new Date(raw.timestamp) } as unknown as SessionEvent;
@@ -73,7 +78,20 @@ export class AttachSessionHistory {
   }
 
   /** 中间页之后 core 仍暂停实时流；最后一页回包和实时事件可能在同一个 socket chunk。 */
-  async resubscribe(client: AttachClient): Promise<void> {
+  async resubscribe(client: AttachClient): Promise<AttachRawReplayMode> {
+    try {
+      await this.replayPages(client, true);
+      return "paged";
+    } catch (error) {
+      // 本补丁之前的 core 用 strict schema 校验参数，不认识 boundedRawReplay，回 -32602。
+      // 升级后到 core 重启前所有恢复都走这里：退回不分页补放，会话仍能恢复。
+      if (!(error instanceof AttachProtocolError) || error.code !== INVALID_PARAMS) throw error;
+      await this.replayPages(client, false);
+      return "single";
+    }
+  }
+
+  private async replayPages(client: AttachClient, bounded: boolean): Promise<void> {
     const pending: ZCodeSessionRawEvent[] = [];
     this.rawRecoveryEvents = pending;
     try {
@@ -82,7 +100,7 @@ export class AttachSessionHistory {
         const page = zcodeSessionSubscribeResultSchema.parse(
           await client.request(zcodeProtocolMethods.sessionSubscribe, {
             afterSeq,
-            boundedRawReplay: true,
+            ...(bounded ? { boundedRawReplay: true } : {}),
             deliveryKind: "desktop-continuous",
             eventFormat: "raw",
             includeSnapshot: false,
