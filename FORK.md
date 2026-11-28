@@ -218,7 +218,7 @@ just commits, when budgeting syncs.
 
 | Command | Installed source |
 |---|---|
-| `~/.local/bin/piz` | this checkout's `packages/cli/dist-runtime/` matched pair (written only by `scripts/promote-piz.sh` / `scripts/promote-piz-from-ci.sh`, both of which refuse anything but a clean `main`); core pinned to the same dir's `zcode.cjs` via `ZCODE_SERVER_BIN`. Currently the `2af2ab32` pair — includes the queued ACP prompt fix (#103) and subagent artifact ordering fix (#105), promoted 2026-11-27 from dispatch run 45920032662 on `main`, green full tier — see [verification](docs/fork/verification.md) and the [promotion policy](docs/fork/promotion.md) |
+| `~/.local/bin/piz` | this checkout's `packages/cli/dist-runtime/` matched pair (written only by `scripts/promote-piz.sh` / `scripts/promote-piz-from-ci.sh`, both of which refuse anything but a clean `main`); core pinned to the same dir's `zcode.cjs` via `ZCODE_SERVER_BIN`. Currently the `f7197ca5` pair — includes bounded attach event replay with the unbounded fallback for older cores (#114, closes #106), promoted 2026-11-28 from dispatch run 46184190347 on `main`, green full tier — see [verification](docs/fork/verification.md) and the [promotion policy](docs/fork/promotion.md) |
 | `~/.local/bin/zcode` | reference clone's standalone allowance `zcode.cjs` (unchanged; `PATH` `zcode` is not piz) |
 
 The external `zcode-allowance-update` script manages the parked standalone tree;
@@ -256,6 +256,23 @@ Apache-2.0 license and upstream attribution. Do not publish under upstream's
 identity or enable inherited upload/update paths without a separate audit.
 
 ## Maintenance log
+
+### 2026-11-28 — promote bounded attach replay
+
+- Promoted matching client/core from green main dispatch `46184190347`:
+  `PROMOTED_FROM` and `PROMOTED_ON` are
+  `f7197ca585af08d8517cd90e434f733578825e1d`, and `PROMOTED_CI_RUN` is
+  `46184190347`. `piz --version` reports `0.18.0`.
+- The full tier reported 16,253 Vitest results, 0 new, 0 known, 0 flaky; no
+  retries. PR #114 bounds attach event replay and falls back to unbounded
+  replay on a core without `boundedRawReplay` (issue #106).
+- No dependency manifest or lockfile changed since the previously installed
+  `2af2ab32` pair, so no dependency install was needed.
+- The promoter retained the prior pair at
+  `apps/zcode-cli/packages/cli/.dist-runtime.ci.rQarXC.rollback`. No running
+  core was restarted; an already-running core keeps its previous code until
+  separately restarted. Live image-heavy attach behavior on the promoted pair
+  remains unverified.
 
 ### 2026-11-27 — promote queued ACP prompt and subagent artifact fixes
 

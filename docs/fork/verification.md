@@ -1,5 +1,20 @@
 # piz verification and build acceptance
 
+## 2026-11-28 bounded attach replay promotion
+
+- Main dispatch [46184190347](https://github.com/bermudx/zcode/actions/runs/46184190347)
+  passed and uploaded the matched runtime for
+  `f7197ca585af08d8517cd90e434f733578825e1d`. The full tier reported 16,253
+  Vitest results, 0 new, 0 known, 0 flaky; no retries.
+- PR #114 (issue #106) bounds attach event replay and falls back to unbounded
+  replay on a core that lacks `boundedRawReplay`; the CLI package script passed
+  including `tests/attach-resume-target.test.ts`.
+- Promotion from clean, tree-matched `main` verified all three provenance
+  markers and `piz --version` (`0.18.0`). No dependency manifest or lockfile
+  changed from installed `2af2ab32`, so dependencies were not reinstalled.
+  Existing cores were not restarted; live image-heavy attach behavior on the
+  promoted pair remains unverified.
+
 ## 2026-11-27 ACP queue promotion
 
 - Main dispatch [45920032662](https://github.com/bermudx/zcode/actions/runs/45920032662)
