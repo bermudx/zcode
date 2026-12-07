@@ -1728,6 +1728,13 @@ candidate on CI and promote it.
   `app-server-attach` module. No behaviour change. The same static checks
   pass on that commit: 328 files still parse, 5,730 named imports resolve,
   and the two files have no duplicate or unused declaration.
+- CI on `fb79bb1b` did not start. Run 47900517865 ended in
+  `startup_failure` with no job, and GitHub does not allow a retry of it.
+  The workflow file is the same blob as on `main` and on `b7391b71`, whose
+  run started. GitHub's status page showed Actions operational at 19:27 UTC.
+  The cause is not known. A dispatch on a branch is not allowed
+  (`docs/fork/promotion.md`: dispatch only to promote), so one more commit
+  re-triggers the push run. That commit changes this file only.
 - Seam review. The fork delta (fork changes relative to upstream) was
   compared before and after the merge on the 63 files that both sides
   changed. 32 are identical. Of the other 31: 19 are the hand-resolved
