@@ -1660,8 +1660,9 @@ candidate on CI and promote it.
   the commit.
 - Merge audit on the final index, by blob hash: all 1,236 upstream-only
   paths equal upstream's blobs, and the 16 paths upstream deleted are gone.
-  Of 553 fork-only paths, only the six edited on this branch differ from
-  `main` (four records, one fork-only test fixture, one deleted test).
+  Of 553 fork-only paths, only the seven edited on this branch differ from
+  `main` (four records, one design doc, one fork-only test fixture, one
+  deleted test). Run again after the lint fix below: same result.
 - Three fork patches are retired, because upstream 4.2.0 now owns the
   behaviour:
   - Z.AI business token at login (#71). Upstream makes the same exchange in
@@ -1710,12 +1711,23 @@ candidate on CI and promote it.
   - `adapters/tests/auth.test.ts`, `project-token-cancellation`,
     `project-token-cold-recovery` and `project-token-refresh` are upstream's
     files. Bootstrap `auth-login`, `session-facade`,
-    `process-provider-registry-runtime` and cli `tui-login-polling` fixtures
-    follow upstream's login flow.
+    `process-provider-registry-runtime`, `zcode-protocol-auth-login` and cli
+    `tui-login-polling` fixtures follow upstream's login flow.
   - Specs: `design/v2/auth-login.md`, `design/v2/logging.md` and
     `docs/model-provider-project-access-token.md` describe the fork parts
     that remain. `tool/07-subagent.md` is upstream's text plus one pointer
     to the fork's #104 regression.
+- First CI run, on `b7391b71`: red on one rule. CLI lint `max-lines` for
+  `bootstrap/src/zcode-protocol-entrypoint.ts`: 812 effective lines against
+  a ceiling of 800 (`main` had 792; the merge added 20). Fix in the next
+  commit: four fork-only pieces moved verbatim into
+  `bootstrap/src/zcode-protocol/shared-core-host.ts` —
+  `AttachedProtocolConnection`, `DETACHED_SERVER_SWEEP_INTERVAL_MS`, the
+  socket self-registration and the cleanup over all owned servers. The
+  entrypoint is at 776 now. The new file is a root of the
+  `app-server-attach` module. No behaviour change. The same static checks
+  pass on that commit: 328 files still parse, 5,730 named imports resolve,
+  and the two files have no duplicate or unused declaration.
 - Seam review. The fork delta (fork changes relative to upstream) was
   compared before and after the merge on the 63 files that both sides
   changed. 32 are identical. Of the other 31: 19 are the hand-resolved
@@ -1730,7 +1742,11 @@ candidate on CI and promote it.
   tests are not allowed: 328 fork-delta TypeScript files parse; their module
   paths and 5,728 named imports resolve against complete export sets; no
   hand-merged file lost an upstream export; no import became unused. 566
-  imports of external packages are not checked by it.
+  imports of external packages are not checked by it. Also: no duplicate
+  declaration in 408 fork-delta TypeScript files, and no unused local that
+  the merge introduced in 37 hand-merged files (compared with both parents).
+  These checks compare text, exports and hashes. They do not typecheck, so
+  they did not see the lint size rule that CI caught.
 - `pnpm-lock.yaml`: merged; 60 importers, 2,538 packages, 2,598 snapshots,
   and no locked version without a package entry. A script compared every
   manifest with its importer: no mismatch that the fork or upstream did not
@@ -1756,6 +1772,9 @@ candidate on CI and promote it.
   - The redelivery retirement changes what a coordinator sees when it
     messages a busy child. It is untested on a real model run.
   - Real T3, MCP and ACP behaviour of the merged tree is unverified.
+  - `zcode-protocol-entrypoint.ts` is 24 lines under the lint ceiling. The
+    next upstream sync is likely to cross it again. A real split of the
+    connection pool (detach, adoption, sweep) is still to do: issue #124.
   - Known before this sync and unchanged: over the shared-core protocol,
     `auth/loginComplete` returns only the fixed error text
     (`toErrorMessage`). The #50 reason reaches the standalone CLI and ACP
