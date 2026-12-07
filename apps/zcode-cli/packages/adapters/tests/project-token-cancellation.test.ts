@@ -64,11 +64,7 @@ function fixture(family: "bigmodel" | "zai", phase: "metadata" | "pat", warm = f
   const resolver = createCodingPlanApiKeyResolver({
     httpClient: { request } as unknown as HttpClientPort,
   });
-  const input = {
-    family,
-    accessToken: family === "zai" ? "business-jwt" : "oauth",
-    accountIdentity: "user",
-  };
+  const input = { family, accessToken: "oauth", accountIdentity: "user" };
   return {
     resolver,
     input,
@@ -227,5 +223,5 @@ it("调用方取消不阻碍 logout 清理 owner，其他等待者拒绝迟到 T
   f.resolver.clear();
   f.response.release();
   await invalidated;
-  expect(f.request.mock.calls.every(([req]) => !req.url.endsWith("/api/auth/z/login"))).toBe(true);
+  expect(f.request.mock.calls.every(([req]) => req.url.endsWith("getCustomerInfo"))).toBe(true);
 });

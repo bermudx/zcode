@@ -48,11 +48,7 @@ describe.each(["bigmodel", "zai"] as const)("%s PAT 临时刷新失败", (family
       httpClient: { request } as unknown as HttpClientPort,
       observe,
     });
-    const input = {
-      family,
-      accessToken: family === "zai" ? "business-jwt" : "oauth",
-      accountIdentity: "user",
-    };
+    const input = { family, accessToken: "oauth", accountIdentity: "user" };
     await expect(resolver.resolve(input)).resolves.toBe("old-pat");
     vi.setSystemTime(start + 481_000);
     if (["network_error", "timeout", 429, 503].includes(failure)) {
@@ -124,11 +120,7 @@ describe.each(["bigmodel", "zai"] as const)("%s PAT 临时刷新失败", (family
     const resolver = createCodingPlanApiKeyResolver({
       httpClient: { request } as unknown as HttpClientPort,
     });
-    const input = {
-      family,
-      accessToken: family === "zai" ? "business-jwt" : "oauth",
-      accountIdentity: "user",
-    };
+    const input = { family, accessToken: "oauth", accountIdentity: "user" };
     await resolver.resolve(input);
     vi.setSystemTime(start + offset);
     let result: string | undefined;

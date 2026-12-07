@@ -132,14 +132,28 @@ submission/acceptance status is **unverified**; no fork PR links have been recor
 **Session-health invariants (merged `9abdd086`, promoted in the `e37ed9d9` pair):**
 draft-aware subagent reads preserve deferred persistence and real missing-parent
 errors; trusted no-plugin command discovery must avoid bundled-plugin seed/hash
-work without freezing workspace commands; numeric usage counters need an exact,
-number-only redaction exception. Regression handles are
+work without freezing workspace commands; numeric usage counters must reach the
+logs. Since the 4.2.0 sync, upstream's `isTokenCountKeyName` allowlist covers
+the prefixed counters by name, and the fork adds one case of its own: the bare
+`tokens` key, only with a finite non-negative integer. Regression handles are
 `session-lifecycle-logging`, the pre-first-prompt cases in `session-persistence`,
 `logging`, `plugins`, `command-reference-catalog`, and the no-plugin snapshot
 case in `zcode-protocol`. Retire these fixes when upstream covers those same
 invariants; do not duplicate the upstream model-selection deferral fix.
 See the [2026-11-03 verification record](docs/fork/reports/2026-11-03-session-health.md)
 for the source checks and artifact limitations; it is not an installation record.
+
+**Retired at the 2026-12-07 sync (4.2.0), because upstream now owns the
+behaviour:** the Z.AI business-token exchange at login (#71; upstream's
+`exchangeZaiBusinessToken` makes the same exchange and has no cache), SendMessage
+redelivery to a running subagent (`353dfc2c`; **a behaviour change**: upstream
+removed the pending-message queue, so a message a running child cannot take now
+fails with "Nothing was queued; send it again in a moment" instead of being
+delivered later), and serialized subagent artifact writes during shutdown
+(#104, `07b09cbe`; upstream claims the terminal state before it writes
+artifacts). The fork's #104 regression stays and guards that order. The fork's
+only remaining delta on the Z.AI login exchange is #50's `loginFailure` reason.
+Details are in the 2026-12-07 log entry.
 
 **Pending audit, not a carried-patch claim:** allowance-only `da309372` and
 `bac3682c` provide queue/transcript behavior absent from piz's ancestry; compare
@@ -1344,6 +1358,9 @@ Made by GLM-5.3 via ZCode; operator brief: review the 3.17.2 sync with subagents
   policy keeps those verification commands in CI.
 - Later: merged as PR #72 (`2dd6f16a`) with ci green; that cycle's promotion
   installed the `2dd6f16a` pair (see the promotion entry below).
+- Superseded 2026-12-07: upstream 4.2.0 makes the same exchange at login
+  (`exchangeZaiBusinessToken`) and deletes its own token cache, so the fork's
+  #71 code and its tests are retired. See the 2026-12-07 sync entry.
 
 ### 2026-11-16 — promotion of 78d9ba69 (docs/test-only restamp, CI artifact)
 
@@ -1628,3 +1645,121 @@ upstream into piz. The timed 04:01 start did not fire; the work began at
 
 Made by swe-2-1-medium (Devin); operator request: build the upstream-sync
 candidate on CI and promote it.
+
+### 2026-12-07 — upstream sync 4.2.0 (issue #122, sync/2026-12-07-82a618d4)
+
+- Base `a4b44451` (v4.0.0) → `82a618d4` ("chore: sync ZCode source
+  v4.2.0", 2026-12-07; root 4.2.0, CLI workspace 0.18.4). One mainline
+  commit: its single parent is the previous base; 1315 files,
+  +137,744/−14,719. Public main was checked with `git ls-remote` before and
+  after the work; it had not moved.
+- `git merge --no-ff --no-commit` on `main` `6ecb4989`. 19 files conflicted
+  and were resolved by hand; no blanket ours/theirs. No fork-deleted path
+  conflicted. Before these record updates, the result differed from `main`
+  in 1315 files, +137,955/−15,371. About 75 minutes from branch creation to
+  the commit.
+- Merge audit on the final index, by blob hash: all 1,236 upstream-only
+  paths equal upstream's blobs, and the 16 paths upstream deleted are gone.
+  Of 553 fork-only paths, only the six edited on this branch differ from
+  `main` (four records, one fork-only test fixture, one deleted test).
+- Three fork patches are retired, because upstream 4.2.0 now owns the
+  behaviour:
+  - Z.AI business token at login (#71). Upstream makes the same exchange in
+    `exchangeZaiBusinessToken` and deleted its own token cache. Upstream's
+    deletion of `adapters/tests/zai-business-token-refresh.test.ts` won over
+    the fork's edit; the coverage is in upstream's `auth.test.ts`.
+  - SendMessage redelivery to a running subagent (`353dfc2c`). **This is a
+    behaviour change.** Upstream removed the pending-message queue. A
+    message that a running child cannot take now fails at once with
+    "Nothing was queued; send it again in a moment". Before, the fork kept
+    the message and delivered it later. Upstream's own tests
+    (`subagent-parked`, the race case in `subagent-cold-resume`) encode
+    this design, so the fork follows it.
+    `core/src/subagent/runner.ts` is upstream's file again. The fork-only
+    `core/tests/subagent-sendmessage-queue.test.ts` (9 regressions of the
+    redelivery) is deleted. Restoring the old behaviour needs a redesign
+    on upstream's runner, not a re-apply.
+  - Serialized subagent artifact writes during shutdown (#104,
+    `07b09cbe`). Upstream claims the terminal state before it writes
+    artifacts, and writes `metadata.json` per path in order.
+    `runtime-task/registry.ts` and `subagent/completion-notification.ts`
+    are upstream's files again. The fork's #104 regression in
+    `core/tests/subagent-cold-resume.test.ts` stays, adapted to that order.
+- #50 (login failure reason) is kept and re-ported onto upstream's
+  `exchangeZaiBusinessToken`. `CodingPlanApiKeyError.loginFailure` carries
+  the HTTP status and a sanitized, length-capped `code`/`msg`, never the
+  response body. `core/src/errors/error-payload.ts`, the CLI command center
+  and ACP pass it on. Upstream's rule is a fixed error message only, so this
+  stays a deliberate fork difference. New regression:
+  `adapters/tests/zai-login-failure-reason.test.ts`.
+- Log redaction (`adapters/src/logging/serialize.ts`): upstream's
+  `isTokenCountKeyName` allowlist is now the rule for usage counters, by key
+  name. The fork keeps one exception of its own: the bare `tokens` key, only
+  with a finite non-negative integer. Two changes come from upstream. A
+  value under an allowlisted counter name is no longer redacted, whatever
+  its type. `boolean`, `null` and `undefined` under a sensitive key are no
+  longer written as `[Redacted]`.
+- Other resolutions:
+  - `bootstrap/src/zcode-protocol-entrypoint.ts`: upstream's
+    `createProtocolEffectiveModelSelectionResolver` replaces the fork's
+    inline closure.
+  - `zcode-protocol/server-operations.ts` and
+    `core/src/runtime/methods/runtime-command-queue.ts`: both sides kept.
+  - `bootstrap/src/auth-login.ts`: the fork's `startCliOAuthLoginFlow` /
+    `completeCliOAuthLoginFlow` split stays on upstream's login flow.
+  - `adapters/tests/auth.test.ts`, `project-token-cancellation`,
+    `project-token-cold-recovery` and `project-token-refresh` are upstream's
+    files. Bootstrap `auth-login`, `session-facade`,
+    `process-provider-registry-runtime` and cli `tui-login-polling` fixtures
+    follow upstream's login flow.
+  - Specs: `design/v2/auth-login.md`, `design/v2/logging.md` and
+    `docs/model-provider-project-access-token.md` describe the fork parts
+    that remain. `tool/07-subagent.md` is upstream's text plus one pointer
+    to the fork's #104 regression.
+- Seam review. The fork delta (fork changes relative to upstream) was
+  compared before and after the merge on the 63 files that both sides
+  changed. 32 are identical. Of the other 31: 19 are the hand-resolved
+  conflicts, 4 differ only in context lines (`create-app.ts`,
+  `session-persistence.test.ts`, `zcode-protocol.test.ts`, root
+  `package.json`), and 8 were changed after the automatic merge to retire a
+  patch or to follow upstream (`design/v2/logging.md`, `registry.ts`,
+  `completion-notification.ts`, `subagent-cold-resume.test.ts`,
+  `project-token-refresh.test.ts`, and the three business-token files that
+  both sides deleted).
+- Static checks written for this sync, because local typecheck, lint and
+  tests are not allowed: 328 fork-delta TypeScript files parse; their module
+  paths and 5,728 named imports resolve against complete export sets; no
+  hand-merged file lost an upstream export; no import became unused. 566
+  imports of external packages are not checked by it.
+- `pnpm-lock.yaml`: merged; 60 importers, 2,538 packages, 2,598 snapshots,
+  and no locked version without a package entry. A script compared every
+  manifest with its importer: no mismatch that the fork or upstream did not
+  already have. The fork's `zod@>=4 <5` override is kept.
+  `pnpm install --frozen-lockfile` was not run.
+- Architecture check locally with `--base 6ecb4989`: OK, 0 violations. The
+  runtime file-size rule (800 lines, fixed exemptions) leaves 0 files over
+  the ceiling without one.
+- Patch dispositions:
+  - P001 (signing / extra usage): retained. The fork delta on 17
+    signing-area files is line-identical before and after the merge, and
+    upstream touched none of them. Allowance eligibility is not claimed
+    from this.
+  - P002 (TUI projection): retained. No `tui` file conflicted.
+  - P003 (tui-pi): retained. No file conflicted.
+  - P004 (shared core, attach, no-plugins): retained. The entrypoint,
+    server operations and runtime command queue were resolved by hand.
+  - P005 (unresolved slash input): retained.
+  - P006 (ACP frontend): retained. No ACP file conflicted.
+- Open problems / unverified:
+  - No local build, typecheck, lint or test ran (CI only). CI on the pushed
+    head is the first real gate.
+  - The redelivery retirement changes what a coordinator sees when it
+    messages a busy child. It is untested on a real model run.
+  - Real T3, MCP and ACP behaviour of the merged tree is unverified.
+  - Known before this sync and unchanged: over the shared-core protocol,
+    `auth/loginComplete` returns only the fixed error text
+    (`toErrorMessage`). The #50 reason reaches the standalone CLI and ACP
+    paths only.
+
+Made by GLM-5.4 (Z.ai GLM Coding Plan, via ZCode); operator request: merge
+from upstream.

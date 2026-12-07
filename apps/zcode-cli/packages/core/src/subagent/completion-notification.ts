@@ -6,7 +6,11 @@ import {
 } from "@zcode/contracts";
 import { formatTaskNotification } from "../runtime-task/notification.js";
 
-export type LocalAgentTaskNotificationStatus = "completed" | "failed" | "killed";
+/**
+ * parked：后台子代理 parked 时的中间通知，不是这次运行的终态（07-subagent.md「子代理自己的后台工作」）。
+ * 崩溃后的对账按 `<status>` 区分中间通知和终态通知。
+ */
+export type LocalAgentTaskNotificationStatus = "completed" | "failed" | "killed" | "parked";
 
 const UNKNOWN_ERROR = "Unknown error";
 /** 结构化 error 的上限，与 workflow 行的 error 相同。 */
@@ -16,8 +20,6 @@ export interface LocalAgentTaskNotificationInput {
   agentId: string;
   description: string;
   error?: string;
-  /** fork: 追加到 summary 末尾的补充说明（如终态时未体现在结果中的 SendMessage 消息）。 */
-  note?: string;
   outputFile: string;
   parentToolCallId: string;
   result?: string;
@@ -43,9 +45,9 @@ export function formatLocalAgentTaskNotification(
     taskId: input.agentId,
     taskType: "local_agent",
     toolUseId: input.parentToolCallId,
-    // 只有 completed 通知带 <usage>；failed / killed 不带。
+    // completed 与 parked（中间通知，统计到此为止）带 <usage>；failed / killed 不带。
     usage:
-      input.status === "completed"
+      input.status === "completed" || input.status === "parked"
         ? {
             durationMs: input.totalDurationMs,
             modelUsage: input.usage,
@@ -58,11 +60,12 @@ export function formatLocalAgentTaskNotification(
 
 /**
  * 与通知文本同一份输入生成的结构化终态，随 originMeta 下发。
- * App 的“执行失败”hover 读这里的 error，不解析 summary 文本。
+ * App 的“执行失败”hover 读这里的 error，不解析 summary 文本。中间通知（parked）不是终态，没有这一项。
  */
-export function localAgentSubagentResult(
-  input: Pick<LocalAgentTaskNotificationInput, "error" | "status">,
-): SubagentResultMeta {
+export function localAgentSubagentResult(input: {
+  error?: string;
+  status: Exclude<LocalAgentTaskNotificationStatus, "parked">;
+}): SubagentResultMeta {
   return input.status === "failed"
     ? { status: "failed", error: boundStructuredError(failureReason(input.error)) }
     : { status: input.status };
@@ -83,18 +86,10 @@ function failureReason(error: string | undefined): string {
 
 // summary 措辞。失败原因直接跟在 "failed: " 后面，与 localAgentSubagentResult 的 error 相同。
 function formatLocalAgentOutcome(
-  input: Pick<LocalAgentTaskNotificationInput, "error" | "note" | "status" | "stoppedBy">,
-): string {
-  const outcome = formatLocalAgentOutcomeText(input);
-  // 修复原因：终态收口取走的 SendMessage 消息必须在通知里说明去向，否则主 Agent 会把
-  // 完成报告当成已覆盖这些消息。note 只进模型可见的 summary，不进结构化终态。
-  return input.note ? `${outcome}. ${input.note}` : outcome;
-}
-
-function formatLocalAgentOutcomeText(
   input: Pick<LocalAgentTaskNotificationInput, "error" | "status" | "stoppedBy">,
 ): string {
   if (input.status === "completed") return "finished";
+  if (input.status === "parked") return "is waiting on its own background work";
   if (input.status === "failed") return `failed: ${failureReason(input.error)}`;
   // TaskStop 是模型自己停的。
   if (input.stoppedBy === "model") return "was stopped by ZCode";

@@ -10,6 +10,7 @@ import type { RuntimeCommand, TaskNotificationRuntimeCommand } from "../command-
 import { uuidv7 } from "@zcode/shared";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
+  isBackgroundSubagentNotice,
   persistBackgroundTaskNotificationBatch,
   shouldSuppressTaskNotificationRuntimeCommand,
 } from "./background-notifications.js";
@@ -106,6 +107,10 @@ export async function drainRuntimeCommandQueue(this: AgentRuntimeInternal): Prom
       });
     }
     this.workflowBlockedReminder?.sessionIdle();
+    // 一轮跑完、队列清空时也调用 onResidencyWorkChanged 的回调：这时 registry 和事件可能都没有变化。
+    // 后台启动的子代理靠这一次判断一轮结束后是否还有后台工作（subagent/child-run-end.ts）。回调方每次都
+    // 自己重新读状态，多调用一次不改变结果。
+    for (const notify of this.workChanged) notify();
   }
 }
 
@@ -410,7 +415,7 @@ async function runTaskNotificationBatch(
       backgroundSubagentResultConsumed: eligibleCommands.some(
         (command) =>
           command.originMeta?.backgroundSource === "subagent" &&
-          command.originMeta.subagentStall === undefined,
+          !isBackgroundSubagentNotice(command.originMeta),
       ),
       // 同一规则的 workflow 维度：run 的完成 / 提问通知在批里。
       workflowResultConsumed: eligibleCommands.some(
