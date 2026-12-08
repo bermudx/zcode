@@ -1,0 +1,66 @@
+# Baseline only — DO NOT MERGE. This branch is untouched upstream 82a618d4
+# plus this workflow and apps/zcode-cli/scripts/fork-tests.mjs. It exists to
+# show which test failures of the 4.2.0 sync (issue #122) also fail on
+# upstream's own tree, which is the evidence docs/fork/verification.md asks
+# for before a failure may be called pre-existing. No typecheck, lint,
+# architecture check or installable artifact runs here.
+name: ci
+
+on:
+  push:
+    branches: ["sync/2026-12-07-upstream-baseline"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+  COREPACK_ENABLE_PROJECT_SPEC: "0"
+
+jobs:
+  check:
+    name: upstream baseline
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # --base origin/main needs the fork's main
+      - uses: jdx/mise-action@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-
+      - uses: actions/cache@v4
+        with:
+          path: apps/zcode-cli/.turbo
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
+      # Same install and build steps as the real workflow, so the test
+      # conditions match the sync branch's run.
+      - name: Install workspace
+        run: mise exec -- pnpm install --frozen-lockfile
+      - name: Build root shared surface
+        run: mise exec -- node_modules/.bin/tsc -b packages/shared/tsconfig.testing.json packages/rpc packages/provider packages/provider-node packages/shared packages/model-option-map
+      - name: Build CLI workspace (turbo)
+        run: cd apps/zcode-cli && mise exec -- ../../node_modules/.bin/turbo run build
+      - name: Build model-option-map
+        run: mise exec -- pnpm --filter @zcode/model-option-map build
+      - name: Build session-control
+        run: mise exec -- pnpm --filter @zcode/session-control build
+      # The fork-only always-run tests and the cli extra test do not exist on
+      # upstream: they print CRASH / FAIL here by design. Read the per-package
+      # result lines, not the exit code.
+      - name: Fork tests (selected, upstream baseline)
+        run: PATH="$PWD/node_modules/.bin:$PATH" mise exec -- node apps/zcode-cli/scripts/fork-tests.mjs --base origin/main --max-workers 2
+      - name: Dump fork-test logs on failure
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for dir in /tmp/piz-fork-tests-run-* /dev/shm/piz-fork-tests-run-*; do
+            for log in "$dir"/_zcode_*.log; do
+              echo "===== $log"
+              tail -150 "$log"
+            done
+          done
