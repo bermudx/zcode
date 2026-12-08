@@ -17,6 +17,9 @@ import {
   setStorageFsFaultInjectorForTests,
 } from "../src/storage/fs-fault-injection.js";
 
+// piz fork（2026-11-03 session-health）：用量计数不能在写盘时被当作凭据删掉。带前缀的计数键由
+// 上游共享白名单 isTokenCountKeyName 放行；裸 `tokens` 是 context-usage 快照的计数键，MCP OAuth
+// 又用同名键装凭据集合，所以只放行非负整数。
 const NUMERIC_USAGE_FIELDS = [
   "tokens",
   "inputTokens",
@@ -57,17 +60,24 @@ describe("DefaultLogRedactor numeric usage", () => {
     ["NaN", Number.NaN],
     ["positive infinity", Number.POSITIVE_INFINITY],
     ["negative infinity", Number.NEGATIVE_INFINITY],
-    ["null", null],
-    ["undefined", undefined],
-    ["boolean", true],
-    ["object", { tokens: 42, apiKey: "hidden" }],
-    ["array", [42, "hidden"]],
+    ["object", { accessToken: "hidden" }],
+    ["array", ["hidden"]],
     ["boxed number", new Number(42)],
-  ])("redacts %s under every allowed field", (_label, value) => {
-    const context = Object.fromEntries(NUMERIC_USAGE_FIELDS.map((key) => [key, value]));
+  ])("redacts %s under the credential-shaped key tokens", (_label, value) => {
+    expect(new DefaultLogRedactor().redact({ nested: { tokens: value } })).toEqual({
+      nested: { tokens: "[Redacted]" },
+    });
+  });
 
-    expect(new DefaultLogRedactor().redact({ nested: context })).toEqual({
-      nested: Object.fromEntries(NUMERIC_USAGE_FIELDS.map((key) => [key, "[Redacted]"])),
+  it("keeps redacting nested secrets under allowlisted count names", () => {
+    const context = {
+      usage: { inputTokens: 1234, token: "hidden" },
+      inputTokenDetails: { noCacheTokens: 14345, access_tokens: "hidden" },
+    };
+
+    expect(new DefaultLogRedactor().redact(context)).toEqual({
+      usage: { inputTokens: 1234, token: "[Redacted]" },
+      inputTokenDetails: { noCacheTokens: 14345, access_tokens: "[Redacted]" },
     });
   });
 
@@ -90,8 +100,6 @@ describe("DefaultLogRedactor numeric usage", () => {
     "inputTokensSecret",
     "myusageInputTokens",
     "inputTokensExtra",
-    "InputTokens",
-    "USAGETOTALTOKENS",
   ])("keeps credential and unknown field %s protected", (key) => {
     for (const value of [1234, "hidden", { tokens: 42, safe: "hidden" }]) {
       expect(new DefaultLogRedactor().redact({ nested: { [key]: value } })).toEqual({
@@ -194,7 +202,7 @@ describe("Node logging adapter", () => {
       const logger = createNodeLoggerFactory({ logDir }).createLogger("test");
       const cause = Object.assign(new Error("Provider failure"), {
         context: {
-          usage: { inputTokens: 1234, outputTokens: 0, cacheReadTokens: "hidden" },
+          usage: { inputTokens: 1234, outputTokens: 0, cacheReadToken: "hidden" },
           apiKey: { tokens: 42, secret: "hidden" },
         },
       });
@@ -206,7 +214,7 @@ describe("Node logging adapter", () => {
         usageInputTokens: 1234,
         usageOutputTokens: 0,
         snapshot: { totalTokens: 42, categories: [{ tokens: 42 }] },
-        usageReasoningTokens: "hidden",
+        reasoningToken: "hidden",
         secretInputTokens: 42,
       });
 
@@ -217,7 +225,7 @@ describe("Node logging adapter", () => {
           usageInputTokens: 1234,
           usageOutputTokens: 0,
           snapshot: { totalTokens: 42, categories: [{ tokens: 42 }] },
-          usageReasoningTokens: "[Redacted]",
+          reasoningToken: "[Redacted]",
           secretInputTokens: "[Redacted]",
         },
         error: {
@@ -225,13 +233,66 @@ describe("Node logging adapter", () => {
           cause: {
             message: "Provider failure",
             context: {
-              usage: { inputTokens: 1234, outputTokens: 0, cacheReadTokens: "[Redacted]" },
+              usage: { inputTokens: 1234, outputTokens: 0, cacheReadToken: "[Redacted]" },
               apiKey: "[Redacted]",
             },
           },
         },
       });
       expect(content).not.toContain("hidden");
+    } finally {
+      await rm(logDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps allowlisted token counts and flags while redacting numeric secrets", async () => {
+    const logDir = await mkdtemp(join(tmpdir(), "zcode-log-usage-"));
+    // 压缩诊断用到的计数键（ZCT-2124401327008817152），白名单与桌面端手动导出、反馈上传共用。
+    const usage = {
+      inputTokens: 812345,
+      cacheReadTokens: 798000,
+      usageInputTokens: 812345,
+      providerBaseTokenCount: 230001,
+      providerCacheReadTokens: 798000,
+      estimatedTokenCount: 24000,
+      inputBudgetTokens: 990000,
+      maxOutputTokens: 32000,
+      cache_read_input_tokens: 798000,
+      inputTokenDetails: { noCacheTokens: 14345, cacheReadTokens: 798000 },
+    };
+    const flags = { hasAccessToken: false, totalTokensReminderEnabled: true, refreshToken: null };
+
+    try {
+      createNodeLoggerFactory({ logDir, minLevel: LogLevel.Debug })
+        .createLogger("test")
+        .info("usage", {
+          usage,
+          ...flags,
+          reasoningTokens: undefined,
+          password: 135792468,
+          token: 246813579,
+          accessToken: 975318642,
+          // 不在白名单里的 *Tokens 仍是敏感键，数字按口令删除。
+          refreshTokens: 123456789012,
+          access_tokens: 864209753,
+        });
+
+      const [file] = await readdir(logDir);
+      const entry = JSON.parse((await readFile(join(logDir, file!), "utf8")).trim()) as {
+        context: Record<string, unknown>;
+      };
+
+      expect(entry.context).toEqual({
+        usage,
+        ...flags,
+        password: "[Redacted]",
+        token: "[Redacted]",
+        accessToken: "[Redacted]",
+        refreshTokens: "[Redacted]",
+        access_tokens: "[Redacted]",
+      });
+      // provider 没上报的计数不写成 [Redacted]，否则看起来像被删掉的值。
+      expect(Object.hasOwn(entry.context, "reasoningTokens")).toBe(false);
     } finally {
       await rm(logDir, { recursive: true, force: true });
     }

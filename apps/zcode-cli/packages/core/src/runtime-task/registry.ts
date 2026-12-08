@@ -1,8 +1,6 @@
 import type {
   ModelUsage,
   SessionId,
-  SubagentSendMessageOptions,
-  SubagentSendMessageRequest,
   SubagentTaskSnapshot,
   TraceContext,
   TurnId,
@@ -25,35 +23,19 @@ export interface RuntimeTaskUsageSnapshot {
   totalTokens?: number;
 }
 
-export interface RuntimeTaskPendingMessage {
+/** SendMessage 交给运行中 agent 的消息；只交付 message，summary 只用于 UI 预览，不在这里。 */
+export interface RuntimeTaskMessage {
   id: string;
-  isMeta?: boolean;
   message: string;
-  origin?: {
-    kind: "coordinator";
-    toolCallId?: string;
-  };
-  queuedAt: Date;
-  summary?: string;
   traceContext?: TraceContext;
-  /**
-   * fork: SendMessage 入队时记下的恢复上下文。child turn 收尾时拒收的消息留在队列里，
-   * 终态收口据此在后台恢复 child 投递；不带此字段的消息（如 sidekick）终态时不恢复。
-   */
-  redelivery?: RuntimeTaskMessageRedelivery;
-}
-
-/** fork: 终态收口恢复 child 投递排队消息所需的 SendMessage 上下文。 */
-export interface RuntimeTaskMessageRedelivery {
-  request: SubagentSendMessageRequest;
-  model?: SubagentSendMessageOptions["model"];
-  modelOverride?: SubagentSendMessageOptions["modelOverride"];
-  /** 入队时的 active branch generation；rewind 后不再恢复。 */
-  branchGeneration?: number;
 }
 
 export interface RuntimeTaskMessageSink {
-  send(message: RuntimeTaskPendingMessage): Promise<"queued" | "steered">;
+  /**
+   * steered：投递进正在跑的一轮；new_turn：agent parked，消息作为新的一轮放进 child 命令队列。
+   * 抛错表示这次运行接不了这条消息，runner 返回失败，不排队（07-subagent.md「SendMessage 当前范围」）。
+   */
+  send(message: RuntimeTaskMessage): Promise<"steered" | "new_turn">;
 }
 
 export interface SubagentRunningToolActivity {
@@ -100,8 +82,14 @@ export interface RuntimeTaskSnapshot extends SubagentTaskSnapshot {
   messageSink?: RuntimeTaskMessageSink;
   output?: AgentOutput;
   parentSessionId?: SessionId;
-  pendingMessages?: RuntimeTaskPendingMessage[];
   prompt?: string;
+  /**
+   * 占位快照：SendMessage 冷恢复失败后，runner 把按 metadata.json 重建的终态快照写回登记表
+   * （subagent/runner.ts 的 settleSubagentSetupFailure），之后的 SendMessage 还要读它。它不是本 runtime
+   * 实例启动或恢复的任务，这个实例没有任何关于它的事件。按任务记录判断「本实例有没有活事实」的地方必须
+   * 排除它（AgentRuntime.hasRuntimeTask）。
+   */
+  restoredFromRunMetadata?: true;
   /**
    * workflow run 产物的序列化文本。TaskOutput 的投影只读得到 registry 条目（dwf 从不写
    * outputFile），所以产物必须在终态更新时就存到条目上。
@@ -123,8 +111,6 @@ export interface RuntimeTaskRegistry {
   setOffPeakExecutionId?(executionId: string | undefined): void;
   all(): Record<string, RuntimeTaskSnapshot>;
   get(id: string): RuntimeTaskSnapshot | undefined;
-  drainMessages(id: string): RuntimeTaskPendingMessage[];
-  queueMessage(id: string, message: RuntimeTaskPendingMessage): RuntimeTaskSnapshot | undefined;
   register(task: RuntimeTaskSnapshot): void;
   remove(id: string): void;
   /**
@@ -135,8 +121,6 @@ export interface RuntimeTaskRegistry {
    */
   requestBackground(id: string): boolean;
   setActiveBranchGeneration?(generation: number): void;
-  /** fork: 当前 active branch generation，用于排队消息的过期分支判定。 */
-  getActiveBranchGeneration?(): number;
   update(
     id: string,
     patcher: (task: RuntimeTaskSnapshot) => RuntimeTaskSnapshot,
@@ -205,10 +189,6 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
     this.activeBranchGeneration = generation;
   }
 
-  getActiveBranchGeneration(): number {
-    return this.activeBranchGeneration;
-  }
-
   update(
     id: string,
     patcher: (task: RuntimeTaskSnapshot) => RuntimeTaskSnapshot,
@@ -246,22 +226,6 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
 
   all(): Record<string, RuntimeTaskSnapshot> {
     return Object.fromEntries(this.tasks);
-  }
-
-  queueMessage(id: string, message: RuntimeTaskPendingMessage): RuntimeTaskSnapshot | undefined {
-    return this.update(id, (task) => ({
-      ...task,
-      pendingMessages: [...(task.pendingMessages ?? []), message],
-    }));
-  }
-
-  drainMessages(id: string): RuntimeTaskPendingMessage[] {
-    const task = this.tasks.get(id);
-    if (!task || !task.pendingMessages || task.pendingMessages.length === 0) return [];
-    const messages = task.pendingMessages;
-    this.tasks.set(id, { ...task, pendingMessages: [] });
-    this.changed();
-    return messages;
   }
 
   waitForBackgroundRequest(
@@ -364,7 +328,14 @@ export function isTerminalRuntimeTask(task: Pick<RuntimeTaskSnapshot, "status">)
 }
 
 export function hasRunningBackgroundRuntimeTask(registry: RuntimeTaskRegistry): boolean {
-  return Object.values(registry.all()).some(
+  return runningBackgroundRuntimeTasks(registry).length > 0;
+}
+
+/** 后台且还在运行的任务；「还有后台工作」只用这一个判据。 */
+export function runningBackgroundRuntimeTasks(
+  registry: RuntimeTaskRegistry,
+): RuntimeTaskSnapshot[] {
+  return Object.values(registry.all()).filter(
     (task) => task.isBackgrounded === true && task.status === "running",
   );
 }

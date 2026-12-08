@@ -193,7 +193,7 @@ ZAI 的 Coding Plan 请求凭据不再落盘长期 key；链路分登录期与�
 
 测试：
 
-- `apps/zcode-cli/packages/adapters/tests/zai-business-token-refresh.test.ts`、`auth.test.ts`、`project-token-cancellation.test.ts`、`project-token-cold-recovery.test.ts`、`project-token-refresh.test.ts`
+- `apps/zcode-cli/packages/adapters/tests/zai-login-failure-reason.test.ts`、`auth.test.ts`、`project-token-cancellation.test.ts`、`project-token-cold-recovery.test.ts`、`project-token-refresh.test.ts`
 - `packages/desktop/test/e2e/coding-plan/`（含 `account-key-usage-scene.test.ts`）与 `packages/desktop/test/e2e/auth-config/login/oauth-completion-race.test.ts`
 
 兼容策略：

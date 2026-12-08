@@ -8,28 +8,28 @@ Electron or a heavy core per invocation/session—not merely keeping a TUI alive
 ## Recorded baseline
 
 - Integrated upstream: [`UPSTREAM`](../../UPSTREAM).
-- Last public check: 2026-11-23; main/HEAD is
-  `a4b4445141eb7d3b3e99eada9292775383bfc44e` ("chore: sync ZCode source
-  v4.0.0", 2026-11-23; root 4.0.0 / CLI workspace 0.18.0). It is integrated
-  by `sync/2026-11-23-a4b44451` (issue #94). The previous integrated base
-  is `fec97590` (v3.18.2, `sync/2026-11-15-fec97590`).
-- Incoming mainline commits at that check: **one** (a4b44451's single parent
-  is the previous integrated base `fec97590`; 2209 files,
-  +149,753/−24,801).
+- Last public check: 2026-12-07; main/HEAD is
+  `82a618d43999f50b22115cfba5d602ec2c6b9e8b` ("chore: sync ZCode source
+  v4.2.0", 2026-12-07; root 4.2.0 / CLI workspace 0.18.4). It is integrated
+  by `sync/2026-12-07-82a618d4` (issue #122). The previous integrated base
+  is `a4b44451` (v4.0.0, `sync/2026-11-23-a4b44451`).
+- Incoming mainline commits at that check: **one** (82a618d4's single parent
+  is the previous integrated base `a4b44451`; 1315 files,
+  +137,744/−14,719).
 - Verify against public source, not upstream's README/app version numbers:
 
 ```sh
 git ls-remote https://github.com/zai-org/ZCode.git HEAD refs/heads/main
 ```
 
-Evidence: [commit](https://github.com/zai-org/ZCode/commit/a4b4445141eb7d3b3e99eada9292775383bfc44e),
+Evidence: [commit](https://github.com/zai-org/ZCode/commit/82a618d43999f50b22115cfba5d602ec2c6b9e8b),
 [main API](https://api.github.com/repos/zai-org/ZCode/commits/main),
 [releases API](https://api.github.com/repos/zai-org/ZCode/releases?per_page=5).
 No feature branch is implicitly eligible for integration.
 
 Earlier checks: 2026-11-07, `a9fe401e` (v3.17.2, `sync/2026-11-07-a9fe401e`,
 [commit](https://github.com/zai-org/ZCode/commit/3c5b227649371507ddc4eb46ac5133afe6db1cab));
-2026-11-15, `fec97590` (v3.18.2).
+2026-11-15, `fec97590` (v3.18.2); 2026-11-23, `a4b44451` (v4.0.0).
 
 ## Candidate workflow
 

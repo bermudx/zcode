@@ -607,7 +607,9 @@ permission mode，二者在 plan 会话中刻意不同。attach 的 `initialMode
 ### core 自登记（.pid/.info 所有权）
 
 `.pid/.info` 由 **bind 成功的 server 进程**在 listen 后自写
-（`zcode-protocol-entrypoint`），单一 core 下无条件登记——不再
+（入口 `zcode-protocol-entrypoint` 调 `zcode-protocol/shared-core-host.ts`
+的 `registerSharedCoreSocket`；2026-12-07 为守住入口的 max-lines 上限
+原样搬出，无行为变化），单一 core 下无条件登记——不再
 依赖 spawn env 的 workspace 身份。`.info` 形状为 `{version,
 scope:"user", socketPath, startedAt}`：`scope:"user"` 只记录
 数据/共享范围（一个 core 服务整个用户的全部 workspace），**不

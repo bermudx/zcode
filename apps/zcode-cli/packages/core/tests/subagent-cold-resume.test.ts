@@ -157,7 +157,10 @@ function nextPort(
 const BEFORE_THIS_PROCESS = performance.timeOrigin - 1_000;
 
 describe("SendMessage after a cold resume", () => {
-  it("writes stopped artifacts after an in-flight completion and keeps metadata readable", async () => {
+  // 回归 issue #104：收尾写产物时 owner 关闭，同一 agent 的产物目录里不能再起第二个写入方，metadata.json
+  // 必须可读。上游 4.2.0 的收尾先认领终态再写文件：close 到达时任务已是 completed，没有可停止的任务，
+  // 停止产物不再写。fork 原来的串行写入补丁（先写完完成产物、再写停止产物、终态 stopped）随之退役。
+  it("starts no second artifact writer when close arrives during an in-flight completion write", async () => {
     const outputRootDir = await mkdtemp(join(tmpdir(), "zcode-subagent-artifact-race-"));
     const agentId = "agent_artifact_race";
     const outputDir = join(outputRootDir, PARENT_SESSION, agentId);
@@ -201,8 +204,9 @@ describe("SendMessage after a cold resume", () => {
       gate.resolve();
       await closing;
       expect(race.overlap).toBe(false);
+      expect((await port.getTask?.(agentId))?.status).toBe("completed");
       expect(await readSubagentRunMetadata({ agentId, outputFile })).toMatchObject({
-        status: "stopped",
+        status: "completed",
       });
     } finally {
       gate.resolve();
@@ -242,6 +246,8 @@ describe("SendMessage after a cold resume", () => {
         sessionId: createSessionId(`subagent_${agentId}`),
       });
       expect((await port.waitForTask?.(agentId))?.status).toBe("completed");
+      // 收尾先认领终态再写结果文件：等收尾结束（close 等全部登记的工作）再读文件。
+      await port.close!();
       // 恢复的运行写回原来的输出目录：下次冷恢复按 transcript 记下的同一个路径读到最新状态。
       expect(await readFile(previous.outputFile, "utf8")).toContain("Resumed findings.");
       expect(await readSubagentRunMetadata(previous)).toMatchObject({ status: "completed" });
@@ -328,8 +334,14 @@ describe("SendMessage after a cold resume", () => {
     ]);
 
     expect(resumed).toHaveLength(1);
-    expect(results.map((result) => result.status)).toEqual(["success", "success"]);
     expect(results.filter((result) => result.delivery === "resumed_background")).toHaveLength(1);
+    // 另一条到达时恢复的运行还没注册 sink，接不了消息：返回失败，不排队（07-subagent.md「SendMessage 当前范围」）。
+    expect(results.find((result) => result.delivery !== "resumed_background")).toMatchObject({
+      status: "failed",
+      message: expect.stringContaining(
+        "agent_cold_race could not take the message right now. Nothing was queued;",
+      ),
+    });
   });
 
   it("continues the child history after the parent runtime is closed and opened again", async () => {

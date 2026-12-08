@@ -44,7 +44,13 @@ append-only session event 记录可恢复状态，包括用户消息、模型结
 - `status`
 - `error`
 
-日志 payload 必须先经过 redactor。默认敏感 key 包括 `apiKey`、`token`、`authorization`、`cookie`、`password`、`secret`、`credential`。
+日志 payload 必须先经过 redactor。默认敏感 key 包括 `apiKey`、`token`、`authorization`、`cookie`、`password`、`secret`、`credential`。命中敏感 key 后按以下顺序判断：
+
+- key 在计数键白名单里时不算敏感 key，值原样保留，嵌套对象照常递归（如 `inputTokens`、`cacheReadTokens`、`maxOutputTokens`、`providerBaseTokenCount`、`cache_read_input_tokens`、`inputTokenDetails`），用于排查压缩、超窗和额度问题。白名单是 `@zcode/shared` 的 `isTokenCountKeyName`，与桌面端手动导出、反馈上传共用，逐个列出，不放行任意 `*Tokens`（规则见 [日志导出的脱敏白名单](../../../../../docs/desktop/log-export-retention.md#redaction-allowlist)）。CLI 日志新增计数 key 时，要加进这份白名单。
+- 值是布尔、`null` 或 `undefined` 时原样保留（如 `hasAccessToken`、`totalTokensReminderEnabled`）。`undefined` 序列化时不写这个 key：没有值的敏感 key（如未配置的 `apiKey`）不写成 `[Redacted]`，否则看起来像有值被删掉了。
+- 其余值写成 `[Redacted]`：字符串、对象、数组，以及 `password`、`token`、`accessToken`、`refreshTokens` 下的数字口令。
+
+反馈诊断包的上传脱敏使用同一份白名单，见 [反馈诊断日志上传边界](../../../../../docs/feedback-log-export-alignment.md)。
 
 `DefaultLogRedactor` 对已知的数值 usage 计数使用精确、区分大小写的字段白名单，避免把模型 token 数误当作凭据：
 

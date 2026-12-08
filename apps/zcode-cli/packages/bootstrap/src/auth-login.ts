@@ -29,6 +29,7 @@ import {
   createSharedZCodeCredentialStore,
   createCliOAuthClient,
   createCliOAuthPollToken,
+  exchangeZaiBusinessToken,
   openUrlInBrowser,
   SHARED_ZCODE_CREDENTIAL_KEYS,
   type CliOAuthClient,
@@ -109,7 +110,8 @@ export async function startCliOAuthLoginFlow(
   const pollToken = options.pollToken ?? createCliOAuthPollToken();
   const oauthClient = createCliOAuthClient({
     baseUrl:
-      options.baseUrl ?? buildZCodeEndpointUrls(resolveCliZCodeEndpointOrigin(env)).apiBaseUrl,
+      options.baseUrl ??
+      buildZCodeEndpointUrls(resolveRuntimeZCodeEndpointOrigin(env)).apiBaseUrl,
     providerId,
     httpClient: options.httpClient ?? createDefaultHttpClient(env),
   });
@@ -151,8 +153,8 @@ export interface CompleteCliOAuthLoginFlowOptions {
 }
 
 /**
- * OAuth poll + 落盘半段：轮询到 ready/超时，再解析项目访问材料并写入凭据与默认模型。
- * OAuth 登录不落盘派生 API Key，运行时按 `authSource: "oauth"` 用访问令牌换取请求凭据。
+ * OAuth poll + 落盘半段：轮询到 ready/超时，再校验项目访问权限并写入凭据与默认模型。
+ * Z.ai 在登录时用 OAuth token 换取并保存业务 token；运行时用已保存的业务 token 申请项目访问令牌（PAT）。
  * 凭据写入发生在 core 进程内，进程级 credentialStore.onDidChange 会直接触发
  * Provider Registry 重建，运行中的 core 无需重启即可看到新的授权态。
  */
@@ -211,25 +213,21 @@ export async function completeCliOAuthLoginFlow(
         throw timeoutError();
       throw error;
     });
-    const resolver =
-      options.apiKeyResolver ??
-      createCodingPlanApiKeyResolver({
-        httpClient: options.httpClient ?? createDefaultHttpClient(env),
-      });
+    const httpClient = options.httpClient ?? createDefaultHttpClient(env);
+    // 旧 CLI 落盘原始 OAuth token，新进程在它过期后无法换证。登录时换好业务 token，与桌面共用其存储语义。
     const accessToken =
       providerId === "zai"
         ? await waitWithAbort(
-            resolver.exchangeZaiBusinessToken(readyData.accessToken),
+            exchangeZaiBusinessToken(httpClient, readyData.accessToken, signal),
             signal,
           )
         : readyData.accessToken;
     const material = await waitWithAbort(
       resolveCodingPlanMaterial({
         accessToken,
-        env,
-        httpClient: options.httpClient,
+        httpClient,
         family: providerId,
-        resolver,
+        resolver: options.apiKeyResolver,
         signal,
       }),
       signal,
@@ -323,8 +321,8 @@ export async function completeCliOAuthLoginFlow(
 
 /**
  * Z.ai 与 BigModel 共用服务端轮询登录：init 拿授权地址，浏览器授权后轮询到 ready，
- * 再解析项目访问材料并写入凭据与默认模型。OAuth 登录不落盘派生 API Key，
- * 运行时按 `authSource: "oauth"` 用访问令牌换取请求凭据。
+ * 再校验项目访问权限并写入凭据与默认模型。Z.ai 在登录时用 OAuth token 换取并保存业务 token。
+ * 运行时直接用已保存的业务 token 申请项目访问令牌（PAT）。业务接口返回 401 时提示重新登录。
  */
 export async function loginZCodeCli(
   options: LoginZCodeCliOptions = {},
@@ -422,10 +420,6 @@ export async function configureCodingPlanApiKey(
   };
 }
 
-function resolveCliZCodeEndpointOrigin(env: EnvRecord): string {
-  return resolveRuntimeZCodeEndpointOrigin(env);
-}
-
 function createDefaultHttpClient(env: EnvRecord) {
   const config = createConfig({ env });
   return createNodeHttpClientAdapter({
@@ -439,17 +433,13 @@ function createDefaultHttpClient(env: EnvRecord) {
 
 async function resolveCodingPlanMaterial(input: {
   accessToken: string;
-  env: EnvRecord;
-  httpClient?: Parameters<typeof createCodingPlanApiKeyResolver>[0]["httpClient"];
+  httpClient: Parameters<typeof createCodingPlanApiKeyResolver>[0]["httpClient"];
   family: CodingPlanProviderId;
   signal?: AbortSignal;
   resolver?: ReturnType<typeof createCodingPlanApiKeyResolver>;
 }) {
   const resolver =
-    input.resolver ??
-    createCodingPlanApiKeyResolver({
-      httpClient: input.httpClient ?? createDefaultHttpClient(input.env),
-    });
+    input.resolver ?? createCodingPlanApiKeyResolver({ httpClient: input.httpClient });
   return resolver.resolveMaterial(
     {
       accessToken: input.accessToken,
