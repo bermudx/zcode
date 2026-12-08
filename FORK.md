@@ -1732,9 +1732,24 @@ candidate on CI and promote it.
   `startup_failure` with no job, and GitHub does not allow a retry of it.
   The workflow file is the same blob as on `main` and on `b7391b71`, whose
   run started. GitHub's status page showed Actions operational at 19:27 UTC.
-  The cause is not known. A dispatch on a branch is not allowed
-  (`docs/fork/promotion.md`: dispatch only to promote), so one more commit
-  re-triggers the push run. That commit changes this file only.
+  A dispatch on a branch is not allowed (`docs/fork/promotion.md`: dispatch
+  only to promote), so one more commit (`d02bbe1d`, this file only)
+  re-triggered the push run.
+- That run did not start either. Run 47900857264 on `d02bbe1d` was created
+  at 19:30 UTC and never got a job: at 04:49 UTC on 2026-12-08 it still
+  showed `queued` with no job, and `gh run cancel` answered "Cannot cancel a
+  workflow run that is completed". Both failed starts fall inside GitHub's
+  Actions disruption of 2026-12-07. The status page opened "Disruption with
+  GitHub Actions" at 19:29:21 UTC ("failures or delays when queueing and
+  running workflows"), reported it mitigated at 19:56 UTC and resolved at
+  20:09 UTC (read 2026-12-08 04:47 UTC). The `startup_failure` came three
+  minutes before that post. The Blacksmith budget does not explain it: this
+  repo used 427 s of `ci` wall-clock time in December, against a
+  3000-minute monthly ceiling. Blacksmith's status page showed every
+  component operational and no incident at 04:47 UTC. The status page does
+  not name single runs, so this is a match in time, not a confirmed cause.
+  The two runs that did not start had no job, so they used no runner time.
+  The next commit re-triggers the push run again; it changes this file only.
 - Seam review. The fork delta (fork changes relative to upstream) was
   compared before and after the merge on the 63 files that both sides
   changed. 32 are identical. Of the other 31: 19 are the hand-resolved
