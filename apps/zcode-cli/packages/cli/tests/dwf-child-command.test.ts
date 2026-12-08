@@ -89,8 +89,9 @@ test("runs the sandbox child from the entry file and writes the NDJSON completio
 
     const exitCode = await run(ctx);
 
-    assert.equal(exitCode, 0);
-    assert.equal(stderr(), "");
+    // DIAGNOSTIC ONLY: surface the child's streams in the assertion message.
+    assert.equal(exitCode, 0, `DIAG stderr=${JSON.stringify(stderr())} stdout=${JSON.stringify(stdout())} entry=${entry.path}`);
+    assert.equal(stderr(), "", `DIAG exit=${exitCode} stdout=${JSON.stringify(stdout())}`);
     const lines = stdout()
       .split("\n")
       .filter((line) => line.trim().length > 0)
@@ -111,8 +112,9 @@ test("reports a lowered-body syntax error as an error completion, not a crash", 
 
     const exitCode = await run(ctx);
 
-    assert.equal(exitCode, 0);
-    assert.equal(stderr(), "");
+    // DIAGNOSTIC ONLY: surface the child's streams in the assertion message.
+    assert.equal(exitCode, 0, `DIAG stderr=${JSON.stringify(stderr())} stdout=${JSON.stringify(stdout())} entry=${entry.path}`);
+    assert.equal(stderr(), "", `DIAG exit=${exitCode} stdout=${JSON.stringify(stdout())}`);
     const message = JSON.parse(stdout().trim());
     assert.equal(message.kind, "complete");
     assert.equal(message.ok, false);
